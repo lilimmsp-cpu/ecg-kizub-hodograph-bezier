@@ -1,0 +1,18 @@
+# середовище
+venv/
+__pycache__/
+*.pyc
+.env
+.streamlit/secrets.toml
+
+# сирі дані MIT-BIH (завантажуються автоматично з PhysioNet)
+data/mit-bih/
+
+# PDF статті (посилання — у README.md)
+paper/
+
+# локальні налаштування Claude Code
+.claude/
+
+# кеш оброблених записів (перебудовується python -m src.run_experiment)
+cache/
