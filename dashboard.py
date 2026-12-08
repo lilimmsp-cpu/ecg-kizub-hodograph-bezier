@@ -21,6 +21,51 @@ from src.metrics import verification_curves
 
 st.set_page_config(page_title="ECG · годограф QRS + Безьє (Кізуб, 2016)", page_icon="❤️", layout="wide")
 
+
+# ----------------------------------------------------------------------------- кеш при першому запуску
+def _dataset():
+    from src.run_experiment import build_dataset
+    build_dataset()
+
+
+def _run_experiment():
+    from src import run_experiment
+    run_experiment.main()
+
+
+def _identification():
+    from src import identification
+    identification.main()
+
+
+CACHE_STEPS = [
+    ("Дуги QRS-годографа 47 осіб (~1 хв, з завантаженням MIT-BIH)",
+     lambda: not (C.CACHE_DIR / "dataset_main.pkl").exists(), _dataset),
+    ("Експеримент: 3 режими, групи 7/5, абляції (~6 хв)", lambda: not all(
+        p.exists() for p in (C.CACHE_DIR / f"main_seed{C.SEED}.npz", C.RESULTS_DIR / "summary.json")), _run_experiment),
+    ("Аналіз 47 осіб (~1 хв)", lambda: not (C.RESULTS_DIR / "identification_per_subject.csv").exists(),
+     _identification),
+]
+
+
+def ensure_cache() -> None:
+    """Якщо кешу чи результатів немає (наприклад, на Streamlit Cloud без cache/), перераховує їх один раз.
+
+    Дані завантажуються з PhysioNet автоматично; у репозиторії кеш уже є, тож зазвичай ця функція нічого не робить.
+    """
+    steps = [(label, fn) for label, need, fn in CACHE_STEPS if need()]
+    if not steps:
+        return
+    with st.status("Кешу немає — перераховую результати (лише при першому запуску)…", expanded=True) as box:
+        for label, fn in steps:
+            box.write(label)
+            fn()
+        box.update(label="Кеш створено", state="complete")
+    st.cache_data.clear()
+
+
+ensure_cache()
+
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA = "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"
 GRAY, LIGHT_GRAY, INK = "#8a8984", "#c3c2b7", "#52514e"
 SEQ_BLUE = [[0, "#f0efec"], [0.25, "#9ec5f4"], [0.5, "#3987e5"], [0.75, "#1c5cab"], [1, "#0d366b"]]

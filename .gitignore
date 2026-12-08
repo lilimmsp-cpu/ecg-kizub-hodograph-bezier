@@ -14,5 +14,6 @@ paper/
 # локальні налаштування Claude Code
 .claude/
 
-# кеш оброблених записів (перебудовується python -m src.run_experiment)
-cache/
+# кеш: дашборду потрібні cache/main_seed0.npz і cache/dataset_main.pkl (≈ 18 МБ) — вони в git;
+# cache/base.pkl (33 МБ, проміжний) дашборду не потрібен
+cache/base.pkl
