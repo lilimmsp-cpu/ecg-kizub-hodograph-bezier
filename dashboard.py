@@ -532,3 +532,33 @@ with tab5:
     t_.columns = ["Особа", "Відв. 2", "Тип", "Rank-1, %", "Rank-5, %", "Сер. ранг", "Попарно, %", "Найважча пара",
                   "OvA чутл., %", "OvA спец., %", "Мінливість", "RMSE Безьє", "Плутається з", "Se R, %"]
     st.dataframe(t_.round(2), hide_index=True, width="stretch", height=420)
+
+# ============================================================================ Фреше замість Хаусдорфа (вкладка 1)
+with tab1:
+    cmp_path = C.RESULTS_DIR / "frechet" / "comparison.csv"
+    if cmp_path.exists():
+        st.divider()
+        st.subheader("Варіант: репрезентативний цикл за Фреше замість Хаусдорфа")
+        cj = json.load(open(C.RESULTS_DIR / "frechet" / "comparison.json", encoding="utf-8"))
+        cm = pd.read_csv(cmp_path)
+        ag = cj["agreement"]
+        k = st.columns(3)
+        k[0].metric("Той самий цикл обрано", f"{100 * ag['same_share']:.1f}%", f"{ag['n_different']} з {ag['n_ecg']} ЕКГ — інший",
+                    delta_color="off")
+        r1 = cm.set_index("metric").loc["Rank-1 серед 47"]
+        k[1].metric("Rank-1 серед 47: Фреше", f"{r1.frechet:.2f}%", f"{r1['diff']:+.2f} п.п. до Хаусдорфа", delta_color="off")
+        k[2].metric("Найбільша зміна", f"{cm['diff'].abs().max():.2f} п.п.")
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=cm["diff"], y=cm.metric, mode="markers", marker=dict(color=BLUE, size=9),
+                                 error_x=dict(type="data", symmetric=False, array=cm.ci_hi - cm["diff"],
+                                              arrayminus=cm["diff"] - cm.ci_lo), name="Фреше − Хаусдорф"))
+        fig.add_vline(x=0, line_dash="dot", line_color=GRAY)
+        fig.update_layout(title="Різниця Фреше − Хаусдорф за 10 згортками (95 % ДІ), п.п.", xaxis_title="п.п.",
+                          yaxis=dict(autorange="reversed"))
+        st.plotly_chart(style(fig, 460), width="stretch")
+        st.dataframe(cm[["metric", "hausdorff", "frechet", "diff", "p_t", "p_holm", "p_wilcoxon"]].round(4).rename(
+            columns=dict(metric="Метрика", hausdorff="Хаусдорф, %", frechet="Фреше, %", diff="Різниця, п.п.",
+                         p_t="p (парний t)", p_holm="p (Холм)", p_wilcoxon="p (Вілкоксон)")),
+            hide_index=True, width="stretch")
+        st.caption("Відмінність лише в метриці медоїда; ЕКГ, ознаки, навчання і seed однакові. Зміни < 0.4 п.п.: "
+                   "відстань Фреше обирає інший цикл у ~20 % ЕКГ, але ці цикли майже однакові за формою.")

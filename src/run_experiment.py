@@ -9,7 +9,7 @@
 3. ідентифікація серед усіх 47 осіб (softmax) — Rank-1, CMC, FAR/FRR/EER.
 Додатково — випадкові групи по 7 і 5 осіб (як в експериментах статті).
 
-Запуск: venv\\Scripts\\python -m src.run_experiment
+Запуск: venv\\Scripts\\python -m src.run_experiment [--metric frechet]
 """
 from __future__ import annotations
 
@@ -70,14 +70,16 @@ def build_base() -> dict:
 
 
 def build_dataset(mode: str = C.HODOGRAPH, pre: float = C.QRS_PRE_MS, post: float = C.QRS_POST_MS,
-                  features: str = "bezier", keep: bool = False) -> dict:
+                  features: str = "bezier", keep: bool = False, metric: str = C.REP_METRIC) -> dict:
     """Для кожної особи і кожної з 10 тестових та 10 валідаційних ЕКГ: ознаки циклів і репрезентативний цикл.
 
     features = "bezier" (СТАТТЯ) або "raw" (точки дуги без апроксимації, абляція).
-    Основний варіант кешується в cache/dataset_main.pkl разом із сигналами для дашборду.
+    metric — метрика вибору репрезентативного циклу: "hausdorff" (СТАТТЯ) або "frechet".
+    Основний варіант кешується в cache/dataset_main.pkl (Хаусдорф) або cache/dataset_frechet.pkl разом із
+    сигналами для дашборду.
     """
     main = (mode, pre, post, features) == (C.HODOGRAPH, C.QRS_PRE_MS, C.QRS_POST_MS, "bezier")
-    path = C.CACHE_DIR / "dataset_main.pkl"
+    path = C.CACHE_DIR / ("dataset_main.pkl" if metric == "hausdorff" else f"dataset_{metric}.pkl")
     if main and path.exists():
         return pickle.load(open(path, "rb"))
     base = build_base()
@@ -93,7 +95,7 @@ def build_dataset(mode: str = C.HODOGRAPH, pre: float = C.QRS_PRE_MS, post: floa
                 rr = w["r"]                       # усі R усередині 10-с ЕКГ (запас 1 с покриває вікно QRS)
                 arcs = qrs_arcs(x, rr, pre, post, mode=mode)
                 F = bezier_features(arcs) if features == "bezier" else arcs.reshape(len(arcs), -1)
-                rep = representative(arcs)
+                rep = representative(arcs, metric)
                 items.append(dict(F=F, rep=rep, r=rr - w["lo"], types=w["types"]))
                 if name == "ecg" and features == "bezier" and len(arcs):
                     errs.append(fit_error(arcs).mean())
@@ -112,8 +114,8 @@ def build_dataset(mode: str = C.HODOGRAPH, pre: float = C.QRS_PRE_MS, post: floa
     return ds
 
 
-def split(ds: dict, k: int, subjects=None, part: str = "ecg", rep_mode: str = "hausdorff", rng=None):
-    """Навчання — усі цикли ЕКГ k; тест — репрезентативний цикл кожної з решти 9 ЕКГ."""
+def split(ds: dict, k: int, subjects=None, part: str = "ecg", rep_mode: str = "rep", rng=None):
+    """Навчання — усі цикли ЕКГ k; тест — репрезентативний цикл кожної з решти 9 ЕКГ (rep_mode="random" — випадковий)."""
     subjects = subjects if subjects is not None else ds["subjects"]
     Xtr = np.concatenate([ds[part][s][k]["F"] for s in subjects])
     ytr = np.concatenate([np.full(len(ds[part][s][k]["F"]), s) for s in subjects])
@@ -122,7 +124,7 @@ def split(ds: dict, k: int, subjects=None, part: str = "ecg", rep_mode: str = "h
         for e, it in enumerate(ds[part][s]):
             if e == k or not len(it["F"]):
                 continue
-            j = it["rep"] if rep_mode == "hausdorff" else int(rng.integers(len(it["F"])))
+            j = it["rep"] if rep_mode == "rep" else int(rng.integers(len(it["F"])))
             Xte.append(it["F"][j])
             yte.append(s)
             ete.append(e)
@@ -196,15 +198,20 @@ ABLATIONS = [
 ]
 
 
-def main() -> None:
-    """Усі режими для 10 згорток, групи 7 і 5 осіб, абляції; зберігає results/ і cache/."""
+def main(metric: str = C.REP_METRIC) -> None:
+    """Усі режими для 10 згорток, групи 7 і 5 осіб, абляції; зберігає results/ і cache/.
+
+    metric = "frechet" — той самий експеримент із вибором репрезентативного циклу за Фреше → results/frechet/.
+    """
+    R = C.RESULTS_DIR if metric == "hausdorff" else C.RESULTS_DIR / metric
+    sfx = "" if metric == "hausdorff" else f"_{metric}"
     C.CACHE_DIR.mkdir(exist_ok=True)
-    C.RESULTS_DIR.mkdir(exist_ok=True)
+    R.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    print("1) MIT-BIH: 47 осіб × 10 ЕКГ по 10 с, дуги QRS-годографа, Безьє ...")
-    ds = build_dataset()
+    print(f"1) MIT-BIH: 47 осіб × 10 ЕКГ по 10 с, дуги QRS-годографа, Безьє; репрезентативний цикл — {metric} ...")
+    ds = build_dataset(metric=metric)
     meta = pd.DataFrame(ds["meta"])
-    meta.to_csv(C.RESULTS_DIR / "subjects_meta.csv", index=False)
+    meta.to_csv(R / "subjects_meta.csv", index=False)
     print(f"   R-піки Se = {meta.rpeak_Se.mean():.4f}, +P = {meta.rpeak_PPV.mean():.4f}; циклів на ЕКГ "
           f"{meta.beats_per_ecg.mean():.1f}; RMSE Безьє {meta.bezier_rmse.mean():.4f} мВ")
 
@@ -219,17 +226,17 @@ def main() -> None:
             main_res = r
         print(f"   ЕКГ {k} для навчання: Rank-1 {r['rank1']:.4f}, EER {r['eer']:.4f}")
     ident = pd.DataFrame(ident_rows)
-    ident.to_csv(C.RESULTS_DIR / "identification_all_seeds.csv", index=False)
+    ident.to_csv(R / "identification_all_seeds.csv", index=False)
 
     print("3) Попарно (1081 пара × 10) ...")
     pairs = list(itertools.combinations(ds["subjects"], 2))
     pw = pd.concat([pairwise(ds, k, k, pairs) for k in C.SEEDS], ignore_index=True)
-    pw.to_csv(C.RESULTS_DIR / "pairwise_all.csv", index=False)
+    pw.to_csv(R / "pairwise_all.csv", index=False)
     print(f"   чутливість {pw.sens.mean():.4f}, специфічність {pw.spec.mean():.4f}")
 
     print("4) «Один до всіх» (47 × 10) ...")
     ova = pd.concat([one_vs_all(ds, k, k) for k in C.SEEDS], ignore_index=True)
-    ova.to_csv(C.RESULTS_DIR / "one_vs_all_all.csv", index=False)
+    ova.to_csv(R / "one_vs_all_all.csv", index=False)
     print(f"   чутливість {ova.sens.mean():.4f}, специфічність {ova.spec.mean():.4f}")
 
     print("5) Випадкові групи по 7 і 5 осіб (як у статті) ...")
@@ -252,13 +259,13 @@ def main() -> None:
         print(f"   n = {size}: попарно {gg.pair_sens.mean():.4f}/{gg.pair_spec.mean():.4f}, "
               f"один-до-всіх {gg.ova_sens.mean():.4f}/{gg.ova_spec.mean():.4f}, Rank-1 {gg.rank1.mean():.4f}")
     groups = pd.DataFrame(grows)
-    groups.to_csv(C.RESULTS_DIR / "groups_7_5.csv", index=False)
+    groups.to_csv(R / "groups_7_5.csv", index=False)
 
     print("6) Абляції (ідентифікація серед 47 і «один до всіх», 10 згорток) ...")
     abl = []
     for name, kw in ABLATIONS:
-        rep_mode = kw.pop("rep_mode", "hausdorff")
-        d_ = ds if not kw else build_dataset(**kw)
+        rep_mode = kw.pop("rep_mode", "rep")
+        d_ = ds if not kw else build_dataset(metric=metric, **kw)
         for k in C.SEEDS:
             r = identification(d_, k, k, rep_mode=rep_mode, rng=np.random.default_rng(k))
             o = one_vs_all(d_, k, k, rep_mode=rep_mode, rng=np.random.default_rng(k))
@@ -267,7 +274,7 @@ def main() -> None:
         a = pd.DataFrame(abl)
         a = a[a.variant == name]
         print(f"   {name}: Rank-1 {a.rank1.mean():.4f}, EER {a.eer.mean():.4f}, OvA {a.ova_sens.mean():.4f}")
-    pd.DataFrame(abl).to_csv(C.RESULTS_DIR / "ablation.csv", index=False)
+    pd.DataFrame(abl).to_csv(R / "ablation.csv", index=False)
 
     # ---- зведення
     per_seed_pw = pw.groupby("seed")[["sens", "spec"]].mean()
@@ -293,7 +300,7 @@ def main() -> None:
         classifier=main_res["model"].describe(),
     )
     m = main_res["model"]
-    np.savez_compressed(C.CACHE_DIR / f"main_seed{C.SEED}.npz", D=main_res["D"], yte=main_res["yte"],
+    np.savez_compressed(C.CACHE_DIR / f"main_seed{C.SEED}{sfx}.npz", D=main_res["D"], yte=main_res["yte"],
                         ete=main_res["ete"], classes=main_res["classes"], rank=main_res["rank"],
                         W1=m.hidden_weights(), hist_epoch=np.array(m.history["epoch"]),
                         hist_train=np.array(m.history["train"]), hist_val=np.array(m.history["val"]),
@@ -304,11 +311,12 @@ def main() -> None:
     env = dict(python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
                pandas=pd.__version__, wfdb=wfdb.__version__, platform=platform.platform())
     cfg = {k: getattr(C, k) for k in dir(C) if k.isupper() and not k.endswith("_DIR") and k not in ("ROOT", "MITDB_LOCAL")}
-    json.dump(dict(summary=summ, config=cfg, environment=env, runtime_s=time.time() - t0),
-              open(C.RESULTS_DIR / "summary.json", "w", encoding="utf-8"), indent=2, ensure_ascii=False,
+    json.dump(dict(summary=summ, rep_metric=metric, config=cfg, environment=env, runtime_s=time.time() - t0),
+              open(R / "summary.json", "w", encoding="utf-8"), indent=2, ensure_ascii=False,
               default=lambda o: o.item() if hasattr(o, "item") else str(o))
     print(f"Готово за {time.time() - t0:.1f} с")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(sys.argv[sys.argv.index("--metric") + 1] if "--metric" in sys.argv else C.REP_METRIC)

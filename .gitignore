@@ -17,3 +17,6 @@ paper/
 # кеш: дашборду потрібні cache/main_seed0.npz і cache/dataset_main.pkl (≈ 18 МБ) — вони в git;
 # cache/base.pkl (33 МБ, проміжний) дашборду не потрібен
 cache/base.pkl
+# кеш варіанта з Фреше дашборду не потрібен (результати — у results/frechet/)
+cache/dataset_frechet.pkl
+cache/main_seed0_frechet.npz

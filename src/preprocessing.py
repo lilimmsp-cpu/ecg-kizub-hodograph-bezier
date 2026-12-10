@@ -156,11 +156,37 @@ def hausdorff_matrix(arcs: np.ndarray) -> np.ndarray:
     return D
 
 
-def representative(arcs: np.ndarray) -> int:
-    """Репрезентативний цикл ЕКГ: медоїд за метрикою Хаусдорфа (мінімальна сума відстаней до решти)."""
+def frechet_matrix(arcs: np.ndarray) -> np.ndarray:
+    """Попарні дискретні відстані Фреше (Eiter & Mannila, 1994) між дугами (n, L, d) → (n, n).
+
+    На відміну від Хаусдорфа, Фреше враховує порядок точок уздовж кривої («відстань між собакою і власником на
+    повідку»): δ_F(A, B) = min по монотонних узгодженнях max ‖a_i − b_j‖. Динамічне програмування
+    c[i, j] = max(d[i, j], min(c[i−1, j], c[i−1, j−1], c[i, j−1])) векторизовано по всіх парах одночасно.
+    """
+    n, L = arcs.shape[:2]
+    d = np.linalg.norm(arcs[:, None, :, None, :] - arcs[None, :, None, :, :], axis=-1)   # (n, n, L, L)
+    c = np.empty_like(d)
+    c[:, :, 0, 0] = d[:, :, 0, 0]
+    for j in range(1, L):
+        c[:, :, 0, j] = np.maximum(c[:, :, 0, j - 1], d[:, :, 0, j])
+    for i in range(1, L):
+        c[:, :, i, 0] = np.maximum(c[:, :, i - 1, 0], d[:, :, i, 0])
+        for j in range(1, L):
+            c[:, :, i, j] = np.maximum(d[:, :, i, j], np.minimum(np.minimum(c[:, :, i - 1, j], c[:, :, i - 1, j - 1]),
+                                                                  c[:, :, i, j - 1]))
+    return c[:, :, -1, -1]
+
+
+def distance_matrix(arcs: np.ndarray, metric: str = C.REP_METRIC) -> np.ndarray:
+    """Матриця відстаней між дугами за обраною метрикою: "hausdorff" (стаття) або "frechet"."""
+    return {"hausdorff": hausdorff_matrix, "frechet": frechet_matrix}[metric](arcs)
+
+
+def representative(arcs: np.ndarray, metric: str = C.REP_METRIC) -> int:
+    """Репрезентативний цикл ЕКГ: медоїд за обраною метрикою (мінімальна сума відстаней до решти циклів)."""
     if len(arcs) <= 2:
         return 0
-    return int(np.argmin(hausdorff_matrix(arcs).sum(1)))
+    return int(np.argmin(distance_matrix(arcs, metric).sum(1)))
 
 
 def ecg_windows(starts_s, fs: int = C.FS) -> list[tuple[int, int]]:

@@ -53,7 +53,19 @@
 | Без апроксимації (102 точки дуги) | 86.6 (p = 0.002) |
 | Випадковий цикл замість репрезентативного | 80.0 (p = 1·10⁻⁵) |
 
-**Повний науковий звіт** з методами, статистикою, 14 рисунками і таблицею всіх 47 осіб: [REPORT.md](REPORT.md);
+### Варіант: відстань Фреше замість Хаусдорфа
+
+Весь експеримент повторено з однією зміною: репрезентативний цикл ЕКГ обирається за дискретною відстанню Фреше,
+а не Хаусдорфа. Фреше обрав інший цикл у 20 % ЕКГ (95 з 470), але результати майже не змінились:
+
+- Rank-1 серед 47: 83.81 → 83.78 % (-0.02 п.п., парний t-тест p = 0.90);
+- усі 12 метрик змінились менш ніж на 0.4 п.п.;
+- після поправки Холма значущі лише 3 зміни на ≤ 0.08 п.п. (на користь Фреше) — практично неважливі.
+
+**Висновок: суттєвих змін немає**, результати статті від вибору метрики не залежать. Деталі — розд. 3.7 звіту, рис. 15,
+`results/frechet/comparison.csv`.
+
+**Повний науковий звіт** з методами, статистикою, 15 рисунками і таблицею всіх 47 осіб: [REPORT.md](REPORT.md);
 версія для Word — [results/REPORT.docx](results/REPORT.docx).
 
 ## Як запустити
@@ -65,6 +77,8 @@ python -m venv venv
 venv\Scripts\pip install -r requirements.txt
 venv\Scripts\python -m src.validate_params   # вибір вікна QRS і розміру мережі на валідаційних ЕКГ
 venv\Scripts\python -m src.run_experiment    # завантажує MIT-BIH, 3 режими, групи 7/5, абляції (~6 хв)
+venv\Scripts\python -m src.run_experiment --metric frechet   # те саме з Фреше → results/frechet/ (~9 хв)
+venv\Scripts\python -m src.compare_metrics   # порівняння Хаусдорф vs Фреше
 venv\Scripts\python -m src.identification    # аналіз 47 осіб
 venv\Scripts\python -m src.make_figures      # рисунки results/figures/
 venv\Scripts\python -m src.make_docx         # results/REPORT.docx
